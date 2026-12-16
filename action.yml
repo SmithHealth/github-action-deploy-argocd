@@ -313,6 +313,38 @@ runs:
         IMAGE_NAME: ${{ inputs.image }}
         IMAGE_TAG: ${{ inputs.image-tag }}
 
+    # Fail before pushing if any ACK IAM Policy exceeds IAM's managed-policy size
+    # limit; otherwise the error only surfaces later as an ACK reconcile failure.
+    # Manifests without ACK Policies pass with no checks.
+    - name: Check IAM policy sizes
+      if: ${{ inputs.operation == 'deploy' }}
+      shell: bash
+      env:
+        MANIFEST: ${{ steps.config.outputs.tmp }}/manifests/resources.yaml
+        WARN_AT: "5500"
+        LIMIT: "6144" # IAM managed-policy limit; whitespace is not counted
+      run: |-
+        fail=0
+        count=0
+        while IFS= read -r line; do
+          [ -z "$line" ] && continue
+          count=$((count + 1))
+          name=$(jq -r '.name' <<<"$line")
+          size=$(jq -r '(.doc // "") | gsub("\\s"; "") | length' <<<"$line")
+          if [ "$size" -gt "$LIMIT" ]; then
+            echo "::error title=IAM policy too large::Policy '$name' is $size chars (limit $LIMIT). Move statements into another ACK Policy."
+            fail=1
+          elif [ "$size" -gt "$WARN_AT" ]; then
+            echo "::warning title=IAM policy near limit::Policy '$name' is $size/$LIMIT chars. Add new statements to a separate ACK Policy."
+          else
+            echo "Policy '$name': $size/$LIMIT chars"
+          fi
+        done < <(yq ea -o=json -I=0 \
+          'select(.kind == "Policy" and .apiVersion == "iam.services.k8s.aws/*") | {"name": (.spec.name // .metadata.name), "doc": .spec.policyDocument}' \
+          "$MANIFEST")
+        [ "$count" -eq 0 ] && echo "No ACK IAM Policies in manifest; nothing to check."
+        exit $fail
+
     - name: Get Webapp
       if: ${{ inputs.operation == 'deploy' }}
       id: result
