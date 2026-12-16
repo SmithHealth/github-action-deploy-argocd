@@ -1,0 +1,60 @@
+name: Unit Tests
+
+# Runs every test/*/run.sh. Each script tests part of action.yml locally and
+# exits non-zero on failure; to add tests, add a directory with a run.sh.
+#
+# These need no secrets or cluster, unlike the Test - * integration workflows,
+# so this can be a required check.
+on:
+  pull_request: {}
+  # No paths filter: this is meant to be a required check, and a check that
+  # never reports blocks the merge.
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Tool versions
+        run: |
+          bash --version | head -1
+          yq --version
+          jq --version
+
+      - name: Run tests
+        run: |
+          shopt -s nullglob
+          scripts=(test/*/run.sh)
+          if [ "${#scripts[@]}" -eq 0 ]; then
+            echo "::error::No test/*/run.sh scripts found"
+            exit 1
+          fi
+          failed=()
+          for script in "${scripts[@]}"; do
+            echo "::group::$script"
+            if bash "$script"; then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error title=Unit test failed::$script"
+              failed+=("$script")
+            fi
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "Failed: ${failed[*]}"
+            exit 1
+          fi
+          echo "All ${#scripts[@]} test scripts passed."
