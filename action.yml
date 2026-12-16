@@ -326,6 +326,9 @@ runs:
       run: |-
         fail=0
         count=0
+        policies=$(yq ea -o=json -I=0 \
+          'select(.kind == "Policy" and .apiVersion == "iam.services.k8s.aws/*") | {"name": (.spec.name // .metadata.name), "doc": .spec.policyDocument}' \
+          "$MANIFEST") || exit 1
         while IFS= read -r line; do
           [ -z "$line" ] && continue
           count=$((count + 1))
@@ -339,9 +342,7 @@ runs:
           else
             echo "Policy '$name': $size/$LIMIT chars"
           fi
-        done < <(yq ea -o=json -I=0 \
-          'select(.kind == "Policy" and .apiVersion == "iam.services.k8s.aws/*") | {"name": (.spec.name // .metadata.name), "doc": .spec.policyDocument}' \
-          "$MANIFEST")
+        done <<<"$policies"
         [ "$count" -eq 0 ] && echo "No ACK IAM Policies in manifest; nothing to check."
         exit $fail
 
