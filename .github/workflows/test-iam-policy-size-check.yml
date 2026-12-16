@@ -1,0 +1,33 @@
+name: Test - IAM policy size check
+
+# Runs test/iam-policy-size-check/run.sh against the "Check IAM policy sizes"
+# step in action.yml. It needs no secrets or cluster, so unlike the other test
+# workflows it runs on every pull request.
+#
+# No `paths` filter on purpose: if this is a required check, a filter would leave
+# it pending forever on PRs that don't touch the filtered paths.
+on:
+  pull_request: {}
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  iam-policy-size-check:
+    name: IAM policy size check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Tool versions
+        run: |
+          bash --version | head -1
+          yq --version
+          jq --version
+
+      - name: Run tests
+        run: test/iam-policy-size-check/run.sh
